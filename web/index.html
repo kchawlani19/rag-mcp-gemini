@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>RAG Knowledge Base</title>
+  <style>
+    :root {
+      --bg: #0f0f0f;
+      --surface: #1a1a1a;
+      --border: #2d2d2d;
+      --text: #e4e4e4;
+      --text-muted: #888;
+      --accent: #7c9cff;
+      --accent-hover: #9bb3ff;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    .layout {
+      display: flex;
+      flex: 1;
+      min-height: 0;
+    }
+    .sidebar {
+      width: 280px;
+      min-width: 280px;
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      padding: 1rem;
+      overflow-y: auto;
+    }
+    .sidebar h2 {
+      font-size: 0.85rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+      margin: 0 0 1rem 0;
+    }
+    .source-list {
+      list-style: none;
+      padding: 0;
+      margin: 0;
+    }
+    .source-item {
+      padding: 0.6rem 0.75rem;
+      margin-bottom: 0.25rem;
+      border-radius: 8px;
+      background: transparent;
+      transition: background 0.15s;
+    }
+    .source-item:hover { background: rgba(255,255,255,0.04); }
+    .source-item .name { font-weight: 500; font-size: 0.9rem; }
+    .source-item .meta { font-size: 0.75rem; color: var(--text-muted); margin-top: 0.2rem; }
+    .main {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      max-width: 720px;
+      margin: 0 auto;
+      width: 100%;
+      padding: 2rem;
+    }
+    .chat-area {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+    }
+    .ask-row {
+      display: flex;
+      gap: 0.5rem;
+      margin-top: auto;
+      padding-top: 1rem;
+    }
+    .ask-row input {
+      flex: 1;
+      padding: 0.75rem 1rem;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--surface);
+      color: var(--text);
+      font-size: 1rem;
+    }
+    .ask-row input::placeholder { color: var(--text-muted); }
+    .ask-row input:focus {
+      outline: none;
+      border-color: var(--accent);
+    }
+    .ask-row button {
+      padding: 0.75rem 1.25rem;
+      background: var(--accent);
+      color: var(--bg);
+      border: none;
+      border-radius: 10px;
+      font-weight: 600;
+      cursor: pointer;
+      font-size: 0.95rem;
+    }
+    .ask-row button:hover { background: var(--accent-hover); }
+    .ask-row button:disabled { opacity: 0.6; cursor: not-allowed; }
+    .answer-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1.25rem;
+      white-space: pre-wrap;
+      line-height: 1.6;
+    }
+    .answer-box.empty { color: var(--text-muted); }
+    .sources-title {
+      font-size: 0.85rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+      margin: 1rem 0 0.5rem 0;
+    }
+    .sources-list {
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+    }
+    .source-card {
+      display: block;
+      padding: 0.75rem 1rem;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      color: var(--text);
+      text-decoration: none;
+      transition: border-color 0.15s;
+    }
+    .source-card:hover { border-color: var(--accent); }
+    .source-card .title { font-weight: 500; }
+    .source-card .url { font-size: 0.8rem; color: var(--accent); margin-top: 0.25rem; }
+    .source-card .tag { font-size: 0.7rem; color: var(--text-muted); margin-top: 0.2rem; }
+    .error { color: #e07070; }
+    .loading { color: var(--text-muted); }
+  </style>
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <h2>Knowledge base</h2>
+      <ul class="source-list" id="sources"></ul>
+    </aside>
+    <main class="main">
+      <div class="chat-area">
+        <div class="answer-box empty" id="answer">Ask a question about Red Hat, OpenShift, RHEL, or Gemini CLI. Answers use the RAG knowledge base and cite sources below.</div>
+        <div id="sources-section" style="display: none;">
+          <div class="sources-title">Sources</div>
+          <div class="sources-list" id="citations"></div>
+        </div>
+        <div class="ask-row">
+          <input type="text" id="question" placeholder="Ask a question..." autocomplete="off" />
+          <button type="button" id="ask-btn">Ask</button>
+        </div>
+      </div>
+    </main>
+  </div>
+  <script>
+    const answerEl = document.getElementById('answer');
+    const sourcesSection = document.getElementById('sources-section');
+    const citationsEl = document.getElementById('citations');
+    const sourcesSidebar = document.getElementById('sources');
+    const questionEl = document.getElementById('question');
+    const askBtn = document.getElementById('ask-btn');
+
+    function api(path, options = {}) {
+      const url = (path.startsWith('/') ? '' : '/') + path;
+      return fetch(url, { ...options, headers: { 'Content-Type': 'application/json', ...options.headers } });
+    }
+
+    async function loadSources() {
+      try {
+        const r = await api('/api/sources');
+        if (!r.ok) throw new Error(r.statusText);
+        const list = await r.json();
+        sourcesSidebar.innerHTML = list.length === 0
+          ? '<li class="source-item"><span class="name">No sources yet</span><span class="meta">Run ingest first</span></li>'
+          : list.map(s => `
+            <li class="source-item">
+              <div class="name">${escapeHtml(s.title || s.source)}</div>
+              <div class="meta">${escapeHtml(s.source)} · ${s.chunk_count} chunk(s)</div>
+            </li>
+          `).join('');
+      } catch (e) {
+        sourcesSidebar.innerHTML = '<li class="source-item error">Failed to load sources</li>';
+      }
+    }
+
+    function escapeHtml(s) {
+      if (s == null) return '';
+      const div = document.createElement('div');
+      div.textContent = s;
+      return div.innerHTML;
+    }
+
+    async function ask() {
+      const q = (questionEl.value || '').trim();
+      if (!q) return;
+      askBtn.disabled = true;
+      answerEl.textContent = 'Thinking...';
+      answerEl.classList.remove('empty', 'error');
+      answerEl.classList.add('loading');
+      sourcesSection.style.display = 'none';
+      citationsEl.innerHTML = '';
+
+      try {
+        const r = await api('/api/ask', {
+          method: 'POST',
+          body: JSON.stringify({ question: q })
+        });
+        const data = await r.json().catch(() => ({}));
+        if (!r.ok) {
+          answerEl.textContent = data.error || r.statusText || 'Request failed';
+          answerEl.classList.add('error');
+          return;
+        }
+        answerEl.textContent = data.answer || '(No answer)';
+        answerEl.classList.remove('loading', 'empty');
+        if (data.sources && data.sources.length > 0) {
+          sourcesSection.style.display = 'block';
+          citationsEl.innerHTML = data.sources.map(s => `
+            <a href="${escapeHtml(s.url || '#')}" target="_blank" rel="noopener" class="source-card">
+              <div class="title">${escapeHtml(s.title)}</div>
+              ${s.url ? `<div class="url">${escapeHtml(s.url)}</div>` : ''}
+              <div class="tag">${escapeHtml(s.source)}</div>
+            </a>
+          `).join('');
+        }
+      } catch (e) {
+        answerEl.textContent = 'Error: ' + (e.message || 'Network error');
+        answerEl.classList.add('error');
+      } finally {
+        askBtn.disabled = false;
+      }
+    }
+
+    questionEl.addEventListener('keydown', e => { if (e.key === 'Enter') ask(); });
+    askBtn.addEventListener('click', ask);
+    loadSources();
+  </script>
+</body>
+</html>

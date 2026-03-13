@@ -1,0 +1,27 @@
+# Binary
+/rag-mcp-gemini
+
+# Env / secrets
+.env
+.env.local
+*.env
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Go
+*.exe
+*.test
+*.out
+vendor/
+
+# Build
+/dist/
